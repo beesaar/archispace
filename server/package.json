@@ -1,0 +1,20 @@
+{
+  "name": "archispace-server",
+  "version": "1.0.0",
+  "description": "Backend API for ArchiSpace – 3D Architectural Design Community",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "mongoose": "^8.12.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
