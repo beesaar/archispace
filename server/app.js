@@ -1,5 +1,6 @@
 import express from "express";
 import cors from "cors";
+import authRoutes from "./routes/authRoutes.js";
 
 const app = express();
 
@@ -15,6 +16,32 @@ app.get("/api/health", (req, res) => {
   res.status(200).json({
     status: "ok",
     message: "ArchiSpace API is running",
+  });
+});
+
+app.use("/api/auth", authRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ message: `Route not found: ${req.originalUrl}` });
+});
+
+app.use((err, req, res, next) => {
+  if (err?.code === 11000) {
+    return res
+      .status(409)
+      .json({ message: "An account with this email already exists" });
+  }
+
+  if (err?.name === "ValidationError") {
+    const message = Object.values(err.errors)
+      .map((item) => item.message)
+      .join(", ");
+    return res.status(400).json({ message });
+  }
+
+  const statusCode = err?.statusCode || 500;
+  return res.status(statusCode).json({
+    message: err?.message || "Internal server error",
   });
 });
 
