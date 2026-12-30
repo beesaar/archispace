@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import api from "../api/axios";
 import { useAuth } from "../context/AuthContext";
+import { formatFileSize } from "../utils/formatters";
 
 const PROJECT_CATEGORIES = [
   "Houses",
@@ -11,16 +12,40 @@ const PROJECT_CATEGORIES = [
   "Other architectural designs",
 ];
 
+const MAX_FILE_SIZE = 25 * 1024 * 1024; // 25 MB
+const ALLOWED_EXTENSIONS = [".glb", ".gltf"];
+
+function validateModelFile(file) {
+  const lowerName = file.name.toLowerCase();
+  const hasValidExt = ALLOWED_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+
+  if (!hasValidExt) {
+    return "Only .glb and .gltf files are allowed.";
+  }
+
+  if (file.size > MAX_FILE_SIZE) {
+    return `File is too large (${formatFileSize(file.size)}). Maximum allowed size is 25 MB.`;
+  }
+
+  return "";
+}
+
 function ProjectFormPage() {
   const { id } = useParams();
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { user } = useAuth();
+  const fileInputRef = useRef(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState(PROJECT_CATEGORIES[0]);
   const [visibility, setVisibility] = useState("public");
+  const [existingModel, setExistingModel] = useState(null);
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [fileError, setFileError] = useState("");
+  const [isDragging, setIsDragging] = useState(false);
+
   const [loading, setLoading] = useState(isEditMode);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -46,6 +71,9 @@ function ProjectFormPage() {
         setDescription(project.description || "");
         setCategory(project.category || PROJECT_CATEGORIES[0]);
         setVisibility(project.visibility || "public");
+        if (project.modelFile?.storageKey) {
+          setExistingModel(project.modelFile);
+        }
       } catch (err) {
         if (!isMounted) return;
         if (err.response?.status === 403) {
@@ -67,6 +95,43 @@ function ProjectFormPage() {
     };
   }, [id, isEditMode, user?.id]);
 
+  const handleFileSelection = (file) => {
+    if (!file) return;
+    const validationMsg = validateModelFile(file);
+    if (validationMsg) {
+      setFileError(validationMsg);
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
+    setFileError("");
+    setSelectedFile(file);
+  };
+
+  const handleRemoveSelectedFile = () => {
+    setSelectedFile(null);
+    setFileError("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    handleFileSelection(file);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -76,21 +141,43 @@ function ProjectFormPage() {
       return;
     }
 
+    if (fileError) {
+      setError(fileError);
+      return;
+    }
+
     setSubmitting(true);
 
-    const payload = {
-      title: title.trim(),
-      description: description.trim(),
-      category,
-      visibility,
-    };
-
     try {
-      const { data } = isEditMode
-        ? await api.put(`/projects/${id}`, payload)
-        : await api.post("/projects", payload);
+      if (isEditMode) {
+        await api.put(`/projects/${id}`, {
+          title: title.trim(),
+          description: description.trim(),
+          category,
+          visibility,
+        });
 
-      navigate(`/projects/${data.project._id}`);
+        if (selectedFile) {
+          const modelFormData = new FormData();
+          modelFormData.append("model", selectedFile);
+          await api.post(`/projects/${id}/model`, modelFormData);
+        }
+
+        navigate(`/projects/${id}`);
+      } else {
+        const formData = new FormData();
+        formData.append("title", title.trim());
+        formData.append("description", description.trim());
+        formData.append("category", category);
+        formData.append("visibility", visibility);
+
+        if (selectedFile) {
+          formData.append("model", selectedFile);
+        }
+
+        const { data } = await api.post("/projects", formData);
+        navigate(`/projects/${data.project._id}`);
+      }
     } catch (err) {
       setError(
         err.response?.data?.message ||
@@ -146,8 +233,8 @@ function ProjectFormPage() {
         </h1>
         <p className="mt-1.5 text-sm text-ink-muted">
           {isEditMode
-            ? "Refine metadata, category, or visibility for this entry."
-            : "Set up project details before 3D model uploads arrive in Phase 3."}
+            ? "Refine metadata, visibility, or replace the uploaded 3D model."
+            : "Configure project details and optionally attach a self-contained .glb or .gltf model."}
         </p>
 
         {error && (
@@ -230,6 +317,115 @@ function ProjectFormPage() {
           </div>
 
           <div>
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="project-model-file"
+                className="block font-mono text-xs uppercase tracking-wider text-ink-muted"
+              >
+                3D Model File (.glb / .gltf)
+              </label>
+              <span className="font-mono text-[11px] text-ink-muted">
+                Max 25 MB &middot; {isEditMode ? "Optional replace" : "Optional"}
+              </span>
+            </div>
+
+            {existingModel && !selectedFile && (
+              <div className="mt-2 flex items-center justify-between border border-border-subtle bg-surface-elevated px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
+                    Current Model
+                  </p>
+                  <p className="truncate font-mono text-xs text-ink">
+                    {existingModel.originalName}
+                  </p>
+                </div>
+                <span className="shrink-0 pl-4 font-mono text-xs text-ink-muted">
+                  {formatFileSize(existingModel.fileSize)}
+                </span>
+              </div>
+            )}
+
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              className={`mt-2 border border-dashed p-6 text-center transition-colors ${
+                isDragging
+                  ? "border-accent bg-accent/10"
+                  : "border-border-subtle bg-obsidian hover:border-ink-muted/60"
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                id="project-model-file"
+                type="file"
+                accept=".glb,.gltf"
+                onChange={(e) => handleFileSelection(e.target.files?.[0])}
+                className="sr-only"
+              />
+
+              {selectedFile ? (
+                <div className="flex flex-col items-center justify-between gap-3 sm:flex-row sm:text-left">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-accent">
+                      Ready to Upload
+                    </p>
+                    <p className="mt-1 truncate font-mono text-sm text-ink">
+                      {selectedFile.name}
+                    </p>
+                    <p className="mt-0.5 font-mono text-xs text-ink-muted">
+                      {formatFileSize(selectedFile.size)}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="cursor-pointer border border-border-subtle bg-surface px-3 py-1.5 text-xs text-ink hover:border-ink-muted/60"
+                    >
+                      Change
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRemoveSelectedFile}
+                      className="cursor-pointer border border-rose-500/30 bg-rose-500/5 px-3 py-1.5 text-xs text-rose-300 hover:border-rose-500/60"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <p className="text-sm text-ink">
+                    Drag and drop a{" "}
+                    <span className="font-mono text-accent">.glb</span> or{" "}
+                    <span className="font-mono text-accent">.gltf</span> file,
+                    or{" "}
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="cursor-pointer font-medium text-accent underline underline-offset-4 hover:text-accent-hover"
+                    >
+                      browse files
+                    </button>
+                  </p>
+                  <p className="mt-2 font-mono text-[11px] text-ink-muted">
+                    Self-contained exports only (no external .bin or texture
+                    references).
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {fileError && (
+              <p className="mt-2 font-mono text-xs text-rose-300">
+                {fileError}
+              </p>
+            )}
+          </div>
+
+          <div>
             <span className="block font-mono text-xs uppercase tracking-wider text-ink-muted">
               Visibility
             </span>
@@ -283,7 +479,9 @@ function ProjectFormPage() {
               className="cursor-pointer border border-accent bg-accent px-5 py-2.5 text-sm font-semibold text-obsidian transition-colors hover:border-accent-hover hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-60"
             >
               {submitting
-                ? "Saving..."
+                ? selectedFile
+                  ? "Uploading & Saving..."
+                  : "Saving..."
                 : isEditMode
                   ? "Save Changes"
                   : "Create Project"}

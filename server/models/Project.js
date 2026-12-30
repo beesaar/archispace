@@ -49,6 +49,39 @@ const projectSchema = new mongoose.Schema(
       enum: ["pending", "processing", "completed", "failed"],
       default: "pending",
     },
+    modelFile: {
+      originalName: { type: String, default: "" },
+      storageKey: { type: String, default: "" },
+      format: { type: String, enum: ["glb", "gltf", ""], default: "" },
+      fileSize: { type: Number, default: 0 },
+    },
+    metadata: {
+      polygonCount: { type: Number, default: 0 },
+      vertexCount: { type: Number, default: 0 },
+      meshCount: { type: Number, default: 0 },
+      nodeCount: { type: Number, default: 0 },
+      materialCount: { type: Number, default: 0 },
+      boundingBox: {
+        width: { type: Number, default: 0 },
+        height: { type: Number, default: 0 },
+        depth: { type: Number, default: 0 },
+      },
+    },
+    browserReadiness: {
+      status: {
+        type: String,
+        enum: ["optimal", "warning", "heavy", "unknown"],
+        default: "unknown",
+      },
+      warnings: {
+        type: [String],
+        default: [],
+      },
+    },
+    processingError: {
+      type: String,
+      default: "",
+    },
   },
   {
     timestamps: true,
