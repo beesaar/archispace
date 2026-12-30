@@ -36,9 +36,14 @@ function Navbar() {
               Home
             </NavLink>
             {user && (
-              <NavLink to="/dashboard" className={linkClass}>
-                Dashboard
-              </NavLink>
+              <>
+                <NavLink to="/dashboard" className={linkClass}>
+                  Dashboard
+                </NavLink>
+                <NavLink to="/profile" className={linkClass}>
+                  Profile
+                </NavLink>
+              </>
             )}
           </div>
         </div>
